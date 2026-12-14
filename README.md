@@ -1,56 +1,86 @@
-# opencode
+# Kubernetes con agentes
 
-**opencode** is an open source coding agent. It is available as a terminal-based interface (TUI), a desktop app, or a web app, and it is designed to help you write, understand, and modify code directly in your projects.
+Este repositorio reúne entornos locales de prueba para desplegar agentes de IA sobre Kubernetes con [kind](https://kind.sigs.k8s.io/) y Helm:
 
-At a high level, opencode:
+- **kagent**: despliegue de kagent en un clúster kind.
+- **HolmesGPT + Ollama**: HolmesGPT conectado a un modelo local servido por Ollama.
 
-- Works with the context of your repository and edits the project files.
-- Connects to different LLM providers (Anthropic, OpenAI, Google, local models, etc.).
-- Ships with built-in agents such as **build** (full access for development work) and **plan** (read-only, for analysis and planning), plus subagents for complex tasks.
-- Can be customized and extended through config, plugins, MCP servers, commands, and skills.
-- Is available for macOS, Linux, and Windows, as a CLI, desktop app, and web app.
-- Is free software under the MIT license.
+## Requisitos
 
-## Documentation
+- Docker
+- kind
+- kubectl
+- Helm 3
+- Acceso a Internet para descargar imágenes y charts
 
-The official documentation is available at:
+## Importante: los scripts eliminan clústeres kind
 
-- **Docs:** <https://opencode.ai/docs>
-- **GitHub repository:** <https://github.com/anomalyco/opencode>
-- **Downloads (CLI and desktop):** <https://opencode.ai/download>
+Los scripts `setup.sh` y `delete.sh` de ambos directorios ejecutan `kind delete clusters -A`. Esto elimina **todos** los clústeres kind de la máquina, no solo el clúster de este proyecto. Además, ejecutar el setup de uno elimina cualquier clúster creado por el otro.
 
-The docs cover installation, configuration, model providers, agents, commands, plugins, MCP, the CLI, the desktop app, and the web app.
-
-## Quick install
-
-You can install the CLI with one of the following methods:
+Antes de ejecutar un script, revisa qué clústeres tienes:
 
 ```bash
-# Install script
-curl -fsSL https://opencode.ai/v2/install | bash
-
-# Homebrew (macOS and Linux)
-brew install anomalyco/tap/opencode-v2
-
-# npm
-npm install -g @opencode/cli@latest
+kind get clusters
 ```
 
-Standalone binaries for macOS, Linux, and Windows are also available, along with the desktop app. See the [documentation](https://opencode.ai/docs) for all options.
+No ejecutes estos scripts si tienes clústeres kind que quieras conservar.
 
-## Basic usage
+## kagent
 
-Once installed, run opencode inside your project directory:
+El clúster se define en [`kagent/kagent.yaml`](./kagent/kagent.yaml). Usa la imagen `kindest/node:v1.37.0` y publica los puertos 8080 y 8443 del host.
+
+Para crear el clúster e instalar kagent:
 
 ```bash
-opencode
+cd kagent
+./setup.sh
 ```
 
-This opens the terminal interface, where you can chat with the agent, ask for code changes, run commands, and review the results. You can switch agents with the `Tab` key.
+El script instala los charts de kagent en el namespace `kagent`. La instalación requiere las herramientas indicadas arriba.
 
-## More information
+## HolmesGPT con Ollama
 
-- Docs: <https://opencode.ai/docs>
-- Source code: <https://github.com/anomalyco/opencode>
-- Downloads: <https://opencode.ai/download>
-- Discord: <https://opencode.ai/discord>
+El clúster se define en [`holmesgpt/clusters/holmesgpt.yaml`](./holmesgpt/clusters/holmesgpt.yaml). El setup instala Ollama en el namespace `ollama` y HolmesGPT en `holmesgpt`, usando [`holmesgpt/values.yaml`](./holmesgpt/values.yaml) para configurar el proveedor.
+
+Para crear el clúster e instalar ambos charts:
+
+```bash
+cd holmesgpt
+./setup.sh
+```
+
+El archivo de valores apunta al Service `ollama` del namespace `ollama`. El setup despliega Ollama, pero debes descargar el modelo configurado (`llama3`) antes de usar HolmesGPT:
+
+```bash
+kubectl config use-context kind-holmesgpt
+kubectl get pods -n ollama
+kubectl exec -n ollama NOMBRE_DEL_POD -- ollama pull llama3
+```
+
+Reemplaza `NOMBRE_DEL_POD` por el nombre que muestra `kubectl get pods`.
+
+Ollama está marcado como experimental por HolmesGPT y la calidad de las llamadas a herramientas depende del modelo. Consulta la [guía de Ollama de HolmesGPT](https://holmesgpt.dev/latest/ai-providers/ollama/) y usa un modelo compatible con tool calling.
+
+Para acceder al API local de HolmesGPT:
+
+```bash
+kubectl port-forward -n holmesgpt svc/holmes-holmes 8080:80
+```
+
+En otra terminal, puedes probarlo con:
+
+```bash
+curl -X POST http://localhost:8080/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{"ask":"¿Qué pods están fallando?","model":"ollama-llama3"}'
+```
+
+## Eliminar un clúster concreto
+
+Los scripts `delete.sh` eliminan todos los clústeres kind. Para eliminar solo uno, usa el nombre del clúster:
+
+```bash
+kind delete cluster --name holmesgpt
+# O:
+kind delete cluster --name kagent
+```

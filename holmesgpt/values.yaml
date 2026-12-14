@@ -1,0 +1,11 @@
+additionalEnvVars:
+  - name: OLLAMA_API_BASE
+    value: "http://ollama.ollama.svc.cluster.local:11434"
+  - name: MODEL
+    value: "ollama-llama3"
+
+modelList:
+  ollama-llama3:
+    api_base: "{{ env.OLLAMA_API_BASE }}"
+    model: ollama_chat/llama3
+    temperature: 1
